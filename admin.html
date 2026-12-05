@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src https://bcstrbauflfruamrkeac.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Paramount Dentora admin</title><link rel="icon" href="favicon.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f7;color:#1d1d1f}
+main{max-width:720px;margin:0 auto;padding:20px 16px 60px}h1{font-size:1.4rem}label{display:block;font-weight:500;margin:12px 0 4px}
+input,select{width:100%;padding:12px;border:1px solid #d2d2d7;border-radius:12px;font:inherit;background:#fff}
+button,.link{border:1px solid #d2d2d7;background:#fff;color:#1d1d1f;border-radius:30px;padding:9px 16px;font:inherit;font-size:.9rem;cursor:pointer;text-decoration:none;display:inline-block}
+button.main,button[aria-pressed=true]{background:#0071e3;border-color:#0071e3;color:#fff}button:disabled{opacity:.5}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.card{background:#fff;border-radius:18px;padding:16px;margin:10px 0}
+.card p{margin:4px 0}.tag{font-size:.75rem;border-radius:20px;padding:3px 10px;background:#fff3cd}.tag.confirmed{background:#d9f2df}.tag.cancelled{background:#eee;color:#666}
+#msg{color:#c9001a;min-height:1.2em}.muted{color:#6e6e73;font-size:.9rem}
+</style></head><body><main>
+<h1>Paramount Dentora admin</h1><p id="msg" role="alert"></p>
+<form id="login"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+<div class="row"><button class="main" type="submit" id="in">Sign in</button></div></form>
+<div id="app" hidden>
+<div class="row"><button id="tab-a" aria-pressed="true">Appointments</button><button id="tab-h" aria-pressed="false">Holidays</button><button id="tab-e" aria-pressed="false">Email alerts</button><button id="reload">Refresh</button><button id="out">Sign out</button></div>
+<section id="sec-a"><div class="row"><select id="when" aria-label="Dates" style="width:auto"><option value="up">Today and upcoming</option><option value="past">Past</option></select>
+<select id="status" aria-label="Status" style="width:auto"><option value="">All statuses</option><option>pending</option><option>confirmed</option><option>cancelled</option></select></div><div id="list"></div></section>
+<section id="sec-h" hidden><form id="addh"><label for="hd">Add a holiday</label><input id="hd" type="date" required><div class="row"><button class="main" type="submit">Mark as closed</button></div></form>
+<p class="muted">The website shows "Closed today" on these dates and blocks bookings for them. Update your Google profile separately.</p><div id="hlist"></div></section>
+<section id="sec-e" hidden><form id="adde"><label for="ne">Send new appointment requests to</label><input id="ne" type="email" required maxlength="120" placeholder="name@example.com"><div class="row"><button class="main" type="submit">Add email</button></div></form>
+<div id="elist"></div><div class="row"><button id="test">Send test email</button></div><p class="muted" id="testmsg" role="status">Up to 10 addresses. If an alert is missing, check the spam folder.</p></section>
+</div></main>
+<script>
+const URL_='https://bcstrbauflfruamrkeac.supabase.co',KEY='sb_publishable_RESjWwkO9unZC7828cx42A_KtoLy7lT';
+const $=id=>document.getElementById(id);
+const today=()=>new Date(Date.now()+19800000).toISOString().slice(0,10),dmy=v=>v.split('-').reverse().join('/');
+let session=null,rows=[],days=[],emails=[];
+try{session=JSON.parse(sessionStorage.getItem('pd')||'null')}catch(e){}
+const keep=s=>{session=s;try{s?sessionStorage.setItem('pd',JSON.stringify(s)):sessionStorage.removeItem('pd')}catch(e){}};
+const say=t=>$('msg').textContent=t||'';
+async function token(grant,body){const r=await fetch(URL_+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+if(!r.ok)throw new Error(r.status===400?'Wrong email or password.':'Sign-in failed ('+r.status+'). Try again shortly.');
+const j=await r.json();keep({access:j.access_token,refresh:j.refresh_token})}
+async function api(path,opt={},retry=true){const r=await fetch(URL_+'/rest/v1/'+path,{...opt,headers:{apikey:KEY,Authorization:'Bearer '+session.access,'Content-Type':'application/json',...(opt.headers||{})}});
+if(r.status===401&&retry){try{await token('refresh_token',{refresh_token:session.refresh})}catch(e){signedOut();throw new Error('Session ended. Please sign in again.')}return api(path,opt,false)}
+if(!r.ok){const e=new Error('Could not complete that ('+r.status+').');e.status=r.status;throw e}
+const t=await r.text();return t?JSON.parse(t):[]}
+function signedOut(){keep(null);rows=[];days=[];emails=[];$('elist').textContent='';$('list').textContent='';$('hlist').textContent='';$('app').hidden=true;$('login').hidden=false}
+async function open_(){const me=await api('admins?select=user_id');if(!me.length){signedOut();throw new Error('This account does not have admin access.')}
+$('login').hidden=true;$('app').hidden=false;await load()}
+async function load(){const up=$('when').value==='up',st=$('status').value;
+rows=await api('appointments?select=*&preferred_date='+(up?'gte.':'lt.')+today()+(st?'&status=eq.'+st:'')+'&order=preferred_date.'+(up?'asc':'desc')+'&limit=500');
+days=await api('holidays?select=day&day=gte.'+today()+'&order=day.asc');draw();
+try{emails=await api('notify_emails?select=email&order=email.asc');drawEmails()}catch(e){if(e.status!==404)throw e;$('elist').textContent='Email alerts are not set up in the database yet.'}}
+function drawEmails(){$('elist').textContent='';if(!emails.length)$('elist').append(el('p','No recipients. Nobody gets alerts.','muted'));
+for(const m of emails){const c=el('div',null,'card row'),b=el('button','Remove');c.append(el('b',m.email),b);
+b.onclick=run(async()=>{b.disabled=true;await api('notify_emails?email=eq.'+encodeURIComponent(m.email),{method:'DELETE'});await load()});$('elist').append(c)}}
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const mins=t=>{const m=/(\d+):(\d+) (am|pm)/.exec(t||'');return m?(m[1]%12+(m[3]==='pm'?12:0))*60+ +m[2]:0};
+const run=fn=>async(...a)=>{say('');try{await fn(...a)}catch(e){say(e instanceof TypeError?'No connection. Check your internet and try again.':e.message)}};
+function draw(){const up=$('when').value==='up';
+rows.sort((a,b)=>(a.preferred_date===b.preferred_date?mins(a.preferred_time)-mins(b.preferred_time):(a.preferred_date<b.preferred_date?-1:1)*(up?1:-1)));
+$('list').textContent='';if(!rows.length)$('list').append(el('p','No requests here.','muted'));
+for(const r of rows){const c=el('div',null,'card'),phone=String(r.phone).replace(/\D/g,'');
+const head=el('p');head.append(el('b',dmy(r.preferred_date)+', '+r.preferred_time+' '),el('span',r.status,'tag '+r.status));
+c.append(head,el('p',r.name),el('p','+'+phone+' · '+(r.reason||'')),el('p','Requested '+new Date(r.created_at).toLocaleString('en-GB',{timeZone:'Asia/Kolkata'}),'muted'));
+const row=el('div',null,'row');
+for(const[st,label]of[['confirmed','Confirm'],['cancelled','Cancel'],['pending','Mark pending']]){if(r.status===st)continue;const b=el('button',label);
+b.onclick=run(async()=>{b.disabled=true;const done=await api('appointments?id=eq.'+Number(r.id),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({status:st})});if(!done.length)throw new Error('Not updated. Please sign in again.');await load()});row.append(b)}
+const call=el('a','Call','link');call.href='tel:+'+phone;
+const wa=el('a','WhatsApp','link');const when=dmy(r.preferred_date)+' at '+r.preferred_time;
+const text=r.status==='confirmed'?'your appointment at Paramount Dentora on '+when+' is confirmed.':r.status==='cancelled'?'we are unable to keep the appointment on '+when+'. Please reply to choose another time.':'we received your appointment request for '+when+'.';
+wa.href='https://wa.me/'+phone+'?text='+encodeURIComponent('Hello '+r.name+', '+text);wa.target='_blank';wa.rel='noopener noreferrer';
+row.append(call,wa);c.append(row);$('list').append(c)}
+$('hlist').textContent='';if(!days.length)$('hlist').append(el('p','No upcoming holidays.','muted'));
+for(const h of days){const c=el('div',null,'card row'),b=el('button','Remove');c.append(el('b',dmy(h.day)),b);
+b.onclick=run(async()=>{b.disabled=true;await api('holidays?day=eq.'+h.day,{method:'DELETE'});await load()});$('hlist').append(c)}}
+$('login').onsubmit=e=>{e.preventDefault();run(async()=>{$('in').disabled=true;try{await token('password',{email:$('em').value.trim(),password:$('pw').value});$('pw').value='';await open_()}finally{$('in').disabled=false}})()};
+$('addh').onsubmit=e=>{e.preventDefault();run(async()=>{const day=$('hd').value;if(day<today())throw new Error('Choose today or a later date.');
+try{await api('holidays',{method:'POST',body:JSON.stringify({day})})}catch(x){if(x.status!==409)throw x}
+const booked=await api('appointments?select=id&preferred_date=eq.'+day+'&status=neq.cancelled');$('hd').value='';await load();
+if(booked.length)say(booked.length+' request(s) already exist on '+dmy(day)+'. Please contact those patients.')})()};
+for(const id of 'ahe')$('tab-'+id).onclick=()=>{for(const x of 'ahe'){$('sec-'+x).hidden=x!==id;$('tab-'+x).setAttribute('aria-pressed',x===id)}say('')};
+$('adde').onsubmit=e=>{e.preventDefault();run(async()=>{const email=$('ne').value.trim().toLowerCase();if(emails.length>=10)throw new Error('Remove an address first. The limit is 10.');
+try{await api('notify_emails',{method:'POST',body:JSON.stringify({email})})}catch(x){if(x.status===400)throw new Error('That email address does not look right.');if(x.status!==409)throw x}
+$('ne').value='';await load()})()};
+$('test').onclick=run(async()=>{$('test').disabled=true;try{const r=await api('rpc/send_test_email',{method:'POST',body:'{}'});
+$('testmsg').textContent=r==='sent'?'Test requested. It should arrive within a minute.':r==='no-script'?'The Google script link is not saved in the database yet.':'Add an email address first.'}finally{setTimeout(()=>$('test').disabled=false,20000)}});
+$('when').onchange=$('status').onchange=$('reload').onclick=run(load);
+$('out').onclick=run(async()=>{const a=session&&session.access;signedOut();if(a)await fetch(URL_+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+a}})});
+$('hd').min=today();
+setInterval(()=>{if(session&&!$('app').hidden&&!document.hidden)run(load)()},60000);
+if(session)run(open_)();
+</script></body></html>
