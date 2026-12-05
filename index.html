@@ -459,4 +459,5 @@ const spy=()=>{queued=false;if(locked)return;const line=nav.getBoundingClientRec
 for(const a of links){const t=document.getElementById(a.hash.slice(1));if(!t)continue;const y=t.getBoundingClientRect().top;if(y<=line&&y>top){top=y;best=a}}if(!muted||best!==muted){muted=null;set(best)}};
 const queue=()=>{if(!queued){queued=true;requestAnimationFrame(spy)}};
 nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;if(a===cur){e.preventDefault();muted=a;locked=false;set(null);a.blur()}else{muted=null;locked=true;release(500);set(a)}});
-addEventListener('scroll',()=>{if(locked)release(150);else queue()},{passive:true});addEventListener('load',queue);spy()}</script></body></html>
+addEventListener('scroll',()=>{if(locked)release(150);else queue()},{passive:true});addEventListener('load',queue);spy()}</script><style id="bar-right">.bar,html.badge-space .bar{left:auto!important;right:10px!important}.bar.mini{transform-origin:right bottom}#top-btn,#down-btn{left:16px!important;right:auto!important}@media(min-width:900px){.bar,html.badge-space .bar{right:16px!important}}</style>
+</body></html>
