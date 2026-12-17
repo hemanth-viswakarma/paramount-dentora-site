@@ -18,19 +18,21 @@ button.main,button[aria-pressed=true]{background:#0071e3;border-color:#0071e3;co
 <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
 <div class="row"><button class="main" type="submit" id="in">Sign in</button></div></form>
 <div id="app" hidden>
-<div class="row"><button id="tab-a" aria-pressed="true">Appointments</button><button id="tab-h" aria-pressed="false">Holidays</button><button id="tab-e" aria-pressed="false">Email alerts</button><button id="reload">Refresh</button><button id="out">Sign out</button></div>
+<div class="row"><button id="tab-a" aria-pressed="true">Appointments</button><button id="tab-h" aria-pressed="false">Holidays</button><button id="tab-e" aria-pressed="false">Email alerts</button><button id="tab-d" aria-pressed="false">Doctors</button><button id="reload">Refresh</button><button id="out">Sign out</button></div>
 <section id="sec-a"><div class="row"><select id="when" aria-label="Dates" style="width:auto"><option value="up">Today and upcoming</option><option value="past">Past</option></select>
 <select id="status" aria-label="Status" style="width:auto"><option value="">All statuses</option><option>pending</option><option>confirmed</option><option>cancelled</option></select></div><div id="list"></div></section>
 <section id="sec-h" hidden><form id="addh"><label for="hd">Add a holiday</label><input id="hd" type="date" required><div class="row"><button class="main" type="submit">Mark as closed</button></div></form>
 <p class="muted">The website shows "Closed today" on these dates and blocks bookings for them. Update your Google profile separately.</p><div id="hlist"></div></section>
 <section id="sec-e" hidden><form id="adde"><label for="ne">Send new appointment requests to</label><input id="ne" type="email" required maxlength="120" placeholder="name@example.com"><div class="row"><button class="main" type="submit">Add email</button></div></form>
 <div id="elist"></div><div class="row"><button id="test">Send test email</button></div><p class="muted" id="testmsg" role="status">Up to 10 addresses. If an alert is missing, check the spam folder.</p></section>
+<section id="sec-d" hidden><form id="addd"><label for="dn">Doctor name</label><input id="dn" required maxlength="80" placeholder="Dr. Full Name"><label for="dr">Qualification and speciality</label><input id="dr" required maxlength="80" placeholder="MDS, Orthodontist"><div class="row"><button class="main" type="submit">Add doctor</button></div></form>
+<p class="muted" id="dmsg" role="status">These appear under "Our specialists" on the website, in alphabetical order. Changes show within a minute.</p><div id="dlist"></div></section>
 </div></main>
 <script>
 const URL_='https://bcstrbauflfruamrkeac.supabase.co',KEY='sb_publishable_RESjWwkO9unZC7828cx42A_KtoLy7lT';
 const $=id=>document.getElementById(id);
 const today=()=>new Date(Date.now()+19800000).toISOString().slice(0,10),dmy=v=>v.split('-').reverse().join('/');
-let session=null,rows=[],days=[],emails=[];
+let session=null,rows=[],days=[],emails=[],docs=[];
 try{session=JSON.parse(sessionStorage.getItem('pd')||'null')}catch(e){}
 const keep=s=>{session=s;try{s?sessionStorage.setItem('pd',JSON.stringify(s)):sessionStorage.removeItem('pd')}catch(e){}};
 const say=t=>$('msg').textContent=t||'';
@@ -41,13 +43,18 @@ async function api(path,opt={},retry=true){const r=await fetch(URL_+'/rest/v1/'+
 if(r.status===401&&retry){try{await token('refresh_token',{refresh_token:session.refresh})}catch(e){signedOut();throw new Error('Session ended. Please sign in again.')}return api(path,opt,false)}
 if(!r.ok){const e=new Error('Could not complete that ('+r.status+').');e.status=r.status;throw e}
 const t=await r.text();return t?JSON.parse(t):[]}
-function signedOut(){keep(null);rows=[];days=[];emails=[];$('elist').textContent='';$('list').textContent='';$('hlist').textContent='';$('app').hidden=true;$('login').hidden=false}
+function signedOut(){keep(null);rows=[];days=[];emails=[];docs=[];$('dlist').textContent='';$('elist').textContent='';$('list').textContent='';$('hlist').textContent='';$('app').hidden=true;$('login').hidden=false}
 async function open_(){const me=await api('admins?select=user_id');if(!me.length){signedOut();throw new Error('This account does not have admin access.')}
 $('login').hidden=true;$('app').hidden=false;await load()}
 async function load(){const up=$('when').value==='up',st=$('status').value;
 rows=await api('appointments?select=*&preferred_date='+(up?'gte.':'lt.')+today()+(st?'&status=eq.'+st:'')+'&order=preferred_date.'+(up?'asc':'desc')+'&limit=500');
 days=await api('holidays?select=day&day=gte.'+today()+'&order=day.asc');draw();
-try{emails=await api('notify_emails?select=email&order=email.asc');drawEmails()}catch(e){if(e.status!==404)throw e;$('elist').textContent='Email alerts are not set up in the database yet.'}}
+try{emails=await api('notify_emails?select=email&order=email.asc');drawEmails()}catch(e){if(e.status!==404)throw e;$('elist').textContent='Email alerts are not set up in the database yet.'}
+try{docs=await api('specialists?select=id,name,role&order=name.asc');drawDocs()}catch(e){if(e.status!==404)throw e;$('dlist').textContent='The doctors list is not set up in the database yet.'}}
+function drawDocs(){$('dlist').textContent='';if(!docs.length)$('dlist').append(el('p','No specialists listed.','muted'));
+for(const m of docs){const c=el('div',null,'card row'),t=el('div');t.append(el('b',m.name),el('p',m.role,'muted'));const b=el('button','Remove');c.append(t,b);
+b.onclick=run(async()=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to confirm';setTimeout(()=>{b.dataset.sure='';b.textContent='Remove'},5000);return}
+b.disabled=true;await api('specialists?id=eq.'+Number(m.id),{method:'DELETE'});await load()});$('dlist').append(c)}}
 function drawEmails(){$('elist').textContent='';if(!emails.length)$('elist').append(el('p','No recipients. Nobody gets alerts.','muted'));
 for(const m of emails){const c=el('div',null,'card row'),b=el('button','Remove');c.append(el('b',m.email),b);
 b.onclick=run(async()=>{b.disabled=true;await api('notify_emails?email=eq.'+encodeURIComponent(m.email),{method:'DELETE'});await load()});$('elist').append(c)}}
@@ -76,10 +83,14 @@ $('addh').onsubmit=e=>{e.preventDefault();run(async()=>{const day=$('hd').value;
 try{await api('holidays',{method:'POST',body:JSON.stringify({day})})}catch(x){if(x.status!==409)throw x}
 const booked=await api('appointments?select=id&preferred_date=eq.'+day+'&status=neq.cancelled');$('hd').value='';await load();
 if(booked.length)say(booked.length+' request(s) already exist on '+dmy(day)+'. Please contact those patients.')})()};
-for(const id of 'ahe')$('tab-'+id).onclick=()=>{for(const x of 'ahe'){$('sec-'+x).hidden=x!==id;$('tab-'+x).setAttribute('aria-pressed',x===id)}say('')};
+for(const id of 'ahed')$('tab-'+id).onclick=()=>{for(const x of 'ahed'){$('sec-'+x).hidden=x!==id;$('tab-'+x).setAttribute('aria-pressed',x===id)}say('')};
 $('adde').onsubmit=e=>{e.preventDefault();run(async()=>{const email=$('ne').value.trim().toLowerCase();if(emails.length>=10)throw new Error('Remove an address first. The limit is 10.');
 try{await api('notify_emails',{method:'POST',body:JSON.stringify({email})})}catch(x){if(x.status===400)throw new Error('That email address does not look right.');if(x.status!==409)throw x}
 $('ne').value='';await load()})()};
+$('addd').onsubmit=e=>{e.preventDefault();run(async()=>{let name=$('dn').value.trim().replace(/\s+/g,' '),role=$('dr').value.trim().replace(/\s+/g,' ');if(!/^dr\.? /i.test(name))name='Dr. '+name.replace(/^dr\.?/i,'').trim();
+if(docs.length>=60)throw new Error('Remove a doctor first. The limit is 60.');
+try{await api('specialists',{method:'POST',body:JSON.stringify({name,role})})}catch(x){if(x.status===409)throw new Error('That doctor is already listed.');if(x.status===400)throw new Error('Those details do not look right.');throw x}
+$('dn').value='';$('dr').value='';await load()})()};
 $('test').onclick=run(async()=>{$('test').disabled=true;try{const r=await api('rpc/send_test_email',{method:'POST',body:'{}'});
 $('testmsg').textContent=r==='sent'?'Test requested. It should arrive within a minute.':r==='no-script'?'The Google script link is not saved in the database yet.':'Add an email address first.'}finally{setTimeout(()=>$('test').disabled=false,20000)}});
 $('when').onchange=$('status').onchange=$('reload').onclick=run(load);
