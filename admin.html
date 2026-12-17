@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src https://bcstrbauflfruamrkeac.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src https://bcstrbauflfruamrkeac.supabase.co; base-uri 'none'; form-action 'none'">
 <title>Paramount Dentora admin</title><link rel="icon" href="favicon.png">
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f7;color:#1d1d1f}
@@ -25,7 +25,7 @@ button.main,button[aria-pressed=true]{background:#0071e3;border-color:#0071e3;co
 <p class="muted">The website shows "Closed today" on these dates and blocks bookings for them. Update your Google profile separately.</p><div id="hlist"></div></section>
 <section id="sec-e" hidden><form id="adde"><label for="ne">Send new appointment requests to</label><input id="ne" type="email" required maxlength="120" placeholder="name@example.com"><div class="row"><button class="main" type="submit">Add email</button></div></form>
 <div id="elist"></div><div class="row"><button id="test">Send test email</button></div><p class="muted" id="testmsg" role="status">Up to 10 addresses. If an alert is missing, check the spam folder.</p></section>
-<section id="sec-d" hidden><form id="addd"><label for="dn">Doctor name</label><input id="dn" required maxlength="80" placeholder="Dr. Full Name"><label for="dr">Qualification and speciality</label><input id="dr" required maxlength="80" placeholder="MDS, Orthodontist"><div class="row"><button class="main" type="submit">Add doctor</button></div></form>
+<section id="sec-d" hidden><form id="addd"><label for="dn">Doctor name</label><input id="dn" required maxlength="80" placeholder="Dr. Full Name"><label for="dr">Qualification and speciality</label><input id="dr" required maxlength="80" placeholder="MDS, Orthodontist"><label for="dp">Photo (optional)</label><input id="dp" type="file" accept="image/*"><div class="row"><button class="main" type="submit">Add doctor</button></div></form>
 <p class="muted" id="dmsg" role="status">These appear under "Our specialists" on the website, in alphabetical order. Changes show within a minute.</p><div id="dlist"></div></section>
 </div></main>
 <script>
@@ -50,9 +50,14 @@ async function load(){const up=$('when').value==='up',st=$('status').value;
 rows=await api('appointments?select=*&preferred_date='+(up?'gte.':'lt.')+today()+(st?'&status=eq.'+st:'')+'&order=preferred_date.'+(up?'asc':'desc')+'&limit=500');
 days=await api('holidays?select=day&day=gte.'+today()+'&order=day.asc');draw();
 try{emails=await api('notify_emails?select=email&order=email.asc');drawEmails()}catch(e){if(e.status!==404)throw e;$('elist').textContent='Email alerts are not set up in the database yet.'}
-try{docs=await api('specialists?select=id,name,role&order=name.asc');drawDocs()}catch(e){if(e.status!==404)throw e;$('dlist').textContent='The doctors list is not set up in the database yet.'}}
+try{docs=await api('specialists?select=id,name,role,photo&order=name.asc');drawDocs()}catch(e){if(e.status!==404&&e.status!==400)throw e;$('dlist').textContent=e.status===400?'Photos are not set up in the database yet. Run the photo SQL once.':'The doctors list is not set up in the database yet.'}}
+const shrink=f=>new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{URL.revokeObjectURL(u);const s=Math.min(i.width,i.height),c=document.createElement('canvas');c.width=c.height=240;c.getContext('2d').drawImage(i,(i.width-s)/2,(i.height-s)/2,s,s,0,0,240,240);ok(c.toDataURL('image/jpeg',.8))};i.onerror=()=>{URL.revokeObjectURL(u);no(new Error('That file is not a picture this browser can read. Try a JPG or PNG.'))};i.src=u});
 function drawDocs(){$('dlist').textContent='';if(!docs.length)$('dlist').append(el('p','No specialists listed.','muted'));
-for(const m of docs){const c=el('div',null,'card row'),t=el('div');t.append(el('b',m.name),el('p',m.role,'muted'));const b=el('button','Remove');c.append(t,b);
+for(const m of docs){const c=el('div',null,'card row'),t=el('div');t.append(el('b',m.name),el('p',m.role,'muted'));const b=el('button','Remove');
+const pic=el('img');pic.alt='';pic.width=pic.height=44;pic.style.cssText='border-radius:50%;object-fit:cover;background:#e8e8ed;flex:none';if(m.photo)pic.src=m.photo;else pic.style.visibility='hidden';
+const ph=el('button',m.photo?'Change photo':'Add photo'),fi=el('input');fi.type='file';fi.accept='image/*';fi.hidden=true;
+ph.onclick=()=>fi.click();fi.onchange=run(async()=>{const f=fi.files[0];if(!f)return;ph.disabled=true;try{const photo=await shrink(f);await api('specialists?id=eq.'+Number(m.id),{method:'PATCH',body:JSON.stringify({photo})});await load()}finally{ph.disabled=false;fi.value=''}});
+c.append(pic,t,ph,fi,b);
 b.onclick=run(async()=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to confirm';setTimeout(()=>{b.dataset.sure='';b.textContent='Remove'},5000);return}
 b.disabled=true;await api('specialists?id=eq.'+Number(m.id),{method:'DELETE'});await load()});$('dlist').append(c)}}
 function drawEmails(){$('elist').textContent='';if(!emails.length)$('elist').append(el('p','No recipients. Nobody gets alerts.','muted'));
@@ -89,8 +94,9 @@ try{await api('notify_emails',{method:'POST',body:JSON.stringify({email})})}catc
 $('ne').value='';await load()})()};
 $('addd').onsubmit=e=>{e.preventDefault();run(async()=>{let name=$('dn').value.trim().replace(/\s+/g,' '),role=$('dr').value.trim().replace(/\s+/g,' ');if(!/^dr\.? /i.test(name))name='Dr. '+name.replace(/^dr\.?/i,'').trim();
 if(docs.length>=60)throw new Error('Remove a doctor first. The limit is 60.');
-try{await api('specialists',{method:'POST',body:JSON.stringify({name,role})})}catch(x){if(x.status===409)throw new Error('That doctor is already listed.');if(x.status===400)throw new Error('Those details do not look right.');throw x}
-$('dn').value='';$('dr').value='';await load()})()};
+const f=$('dp').files[0],photo=f?await shrink(f):null;
+try{await api('specialists',{method:'POST',body:JSON.stringify(photo?{name,role,photo}:{name,role})})}catch(x){if(x.status===409)throw new Error('That doctor is already listed.');if(x.status===400)throw new Error('Those details do not look right.');throw x}
+$('dn').value='';$('dr').value='';$('dp').value='';await load()})()};
 $('test').onclick=run(async()=>{$('test').disabled=true;try{const r=await api('rpc/send_test_email',{method:'POST',body:'{}'});
 $('testmsg').textContent=r==='sent'?'Test requested. It should arrive within a minute.':r==='no-script'?'The Google script link is not saved in the database yet.':'Add an email address first.'}finally{setTimeout(()=>$('test').disabled=false,20000)}});
 $('when').onchange=$('status').onchange=$('reload').onclick=run(load);
